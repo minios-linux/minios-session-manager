@@ -1,3 +1,10 @@
+minios-session-manager (3.0.1) unstable; urgency=medium
+
+  * Discover sessions and monitor persistence in the selected live tree,
+    including non-default from= paths, without selecting sibling installs.
+
+ -- crims0n <crims0n@minios.dev>  Mon, 30 Nov 2026 02:34:31 +0300
+
 minios-session-manager (3.0.0) unstable; urgency=medium
 
   * Remove upgrade-storage. Back up detached storage before mounting it with

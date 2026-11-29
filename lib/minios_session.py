@@ -180,12 +180,6 @@ def _dynblk_codecs_from_tree(initramfs_root, kernel):
     return tuple(codec for codec in DYNBLK_COMPRESSION_CODECS if codec in supported)
 
 
-DYNBLK_BOOT_DIRECTORIES = (
-    '/run/initramfs/memory/data/minios/boot',
-    '/lib/live/mount/medium/minios/boot',
-)
-
-
 def _dynblk_module_tree_present(root, kernel):
     return any(os.path.isdir(os.path.join(root, prefix, relative, kernel))
                for prefix in ('', 'main', 'early')
@@ -225,8 +219,9 @@ def runtime_dynblk_compression_codecs(initramfs_root='/run/initramfs', kernel=No
         return ('none',)
     names = ('initrfs-{}.img'.format(kernel), 'initrd-{}.img'.format(kernel),
              'initrd.img-{}'.format(kernel), 'initrfs.img', 'initrd.img')
+    from minios_boot_source import boot_source_paths
     seen = set()
-    for directory in DYNBLK_BOOT_DIRECTORIES:
+    for directory in boot_source_paths('boot'):
         boot = os.path.realpath(directory)
         for name in names:
             image = os.path.realpath(os.path.join(boot, name))
@@ -326,10 +321,6 @@ class SessionManager:
     BOOT_STATE_FILE = '/run/initramfs/minios-persistence/boot-state'
     BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id'
     STORE_TYPE_FILE = '/run/initramfs/minios-persistence/store-type'
-    SESSION_PATHS = (
-        '/run/initramfs/memory/data/minios/changes',
-        '/lib/live/mount/medium/minios/changes',
-    )
     DURABLE_SESSION_FILESYSTEMS = (
         'ext2', 'ext3', 'ext4', 'btrfs', 'xfs', 'f2fs', 'reiserfs',
         'vfat', 'fat', 'msdos', 'exfat', 'ntfs', 'ntfs3', 'ntfs-3g',
@@ -658,6 +649,7 @@ class SessionManager:
 
     def _detect_session_storage(self):
         """Detect where sessions are stored and in what format"""
+        self.sessions_dir = None
         # If custom directory is specified, use it
         if self.custom_sessions_dir:
             if os.path.isdir(self.custom_sessions_dir):
@@ -665,14 +657,9 @@ class SessionManager:
             else:
                 return False
         else:
-            # Common locations for session storage
-            possible_paths = [
-                "/run/initramfs/memory/data/minios/changes",
-                "/lib/live/mount/medium/minios/changes",
-            ]
-            
-            for path in possible_paths:
-                if os.path.exists(path):
+            from minios_boot_source import boot_source_paths
+            for path in boot_source_paths('changes'):
+                if os.path.isdir(path):
                     self.sessions_dir = path
                     break
         
@@ -1107,7 +1094,8 @@ class SessionManager:
             pass
         return total
 
-    def _format_size(self, size_bytes):
+    @staticmethod
+    def _format_size(size_bytes):
         """Format size in human readable format"""
         for unit in ['B', 'KB', 'MB', 'GB']:
             if size_bytes < 1024.0:
@@ -1424,7 +1412,7 @@ class SessionManager:
                 for line in mounts:
                     fields = line.rstrip('\n').split(' ')
                     separator = fields.index('-')
-                    mount_point = fields[4].replace('\\040', ' ')
+                    mount_point = self._decode_mount_field(fields[4])
                     if target == mount_point or target.startswith(mount_point.rstrip('/') + '/'):
                         if best_mount is None or len(mount_point) > len(best_mount[0]):
                             best_mount = (mount_point, fields, separator)
@@ -2973,8 +2961,9 @@ class SessionManager:
                 return False, _("The requested SquashFS session is not active in this boot")
 
             selected_stat = os.stat(self.sessions_dir, follow_symlinks=False)
+            from minios_boot_source import boot_source_paths
             matching_roots = []
-            for path in self.SESSION_PATHS:
+            for path in boot_source_paths('changes'):
                 try:
                     root_stat = os.stat(path, follow_symlinks=False)
                 except OSError:
@@ -5592,7 +5581,7 @@ def format_session_list(sessions):
         
         status = f" ({', '.join(status_parts)})" if status_parts else ""
         modified_str = session['modified'].strftime("%Y-%m-%d %H:%M:%S") if session['modified'] else "unknown"
-        size_str = SessionManager()._format_size(session['size'])
+        size_str = SessionManager._format_size(session['size'])
         
         lines.append(f"{_('Session')} #{session['id']}{status}")
         lines.append(f"  {_('Mode:').rstrip(':')} {session['mode']}")
@@ -5613,7 +5602,7 @@ def format_session_list(sessions):
                     total_size_mb = 0
             
             if total_size_mb > 0:
-                total_size_str = SessionManager()._format_size(total_size_mb * 1024 * 1024)
+                total_size_str = SessionManager._format_size(total_size_mb * 1024 * 1024)
                 lines.append(f"  {_('Total Size:').rstrip(':')} {total_size_str}")
         
         lines.append(f"  {_('Last Modified:').rstrip(':')} {modified_str}")
@@ -5640,7 +5629,7 @@ def format_sessions_json(sessions):
             'size': session['size'],
             'is_mounted': session.get('is_mounted', False),
             'mount_point': session.get('mount_point'),
-            'size_formatted': SessionManager()._format_size(session['size'])
+            'size_formatted': SessionManager._format_size(session['size'])
         }
         
         # Add total_size fields right after size_formatted for dynfilefs sessions
@@ -5655,7 +5644,7 @@ def format_sessions_json(sessions):
             if total_size_mb > 0:
                 total_size_bytes = total_size_mb * 1024 * 1024
                 json_session['total_size'] = total_size_bytes
-                json_session['total_size_formatted'] = SessionManager()._format_size(total_size_bytes)
+                json_session['total_size_formatted'] = SessionManager._format_size(total_size_bytes)
         
         # Continue with remaining fields
         json_session.update({
@@ -5692,7 +5681,7 @@ def format_session_json(session):
         'size': session['size'],
         'is_mounted': session.get('is_mounted', False),
         'mount_point': session.get('mount_point'),
-        'size_formatted': SessionManager()._format_size(session['size'])
+        'size_formatted': SessionManager._format_size(session['size'])
     }
 
     # Add total_size fields right after size_formatted for dynfilefs sessions
@@ -5707,7 +5696,7 @@ def format_session_json(session):
         if total_size_mb > 0:
             total_size_bytes = total_size_mb * 1024 * 1024
             json_session['total_size'] = total_size_bytes
-            json_session['total_size_formatted'] = SessionManager()._format_size(total_size_bytes)
+            json_session['total_size_formatted'] = SessionManager._format_size(total_size_bytes)
 
     # Continue with remaining fields
     json_session.update({

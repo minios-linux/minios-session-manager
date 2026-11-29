@@ -22,6 +22,8 @@ import errno
 import signal
 import tempfile
 
+from minios_boot_source import boot_source_paths
+
 RUN_DIR = "/run/minios-persistence"
 STATE_FILE = os.path.join(RUN_DIR, "state")
 INITRAMFS_RUN_DIR = "/run/initramfs/minios-persistence"
@@ -33,11 +35,6 @@ VENTOY_STORE_PATHS = (
     "/run/initramfs/memory/ventoy-persistence",
     "/memory/ventoy-persistence",
 )
-
-SESSION_PATHS = [
-    "/run/initramfs/memory/data/minios/changes",
-    "/lib/live/mount/medium/minios/changes",
-]
 
 # Sampling cadence: fast in the daemon, the GUI only polls every few minutes.
 SAMPLE_INTERVAL = 30
@@ -281,16 +278,16 @@ class PersistenceGuard:
 
     @staticmethod
     def _detect_sessions_dir():
-        if read_boot_state().get("mode") == "ventoy":
+        if read_boot_state(BOOT_STATE_FILE).get("mode") == "ventoy":
             return PersistenceGuard._detect_ventoy_store()
-        for path in SESSION_PATHS:
-            if os.path.exists(path):
+        for path in boot_source_paths('changes'):
+            if os.path.isdir(path):
                 return path
         return None
 
     @staticmethod
     def _detect_ventoy_store():
-        boot = read_boot_state()
+        boot = read_boot_state(BOOT_STATE_FILE)
         if boot.get("mode") != "ventoy" or boot.get("boot_level") != "ok":
             return None
         try:
@@ -312,12 +309,26 @@ class PersistenceGuard:
         with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
             return parse_mountinfo(handle.read())
 
+    def _matching_backing(self, boot):
+        """A source-tree path is not proof that it still holds this boot's store."""
+        backing = self.sessions_dir
+        if backing and ("sessions_device" in boot or "sessions_inode" in boot):
+            try:
+                current = os.stat(backing, follow_symlinks=False)
+            except OSError:
+                return None
+            if (str(current.st_dev) != boot.get("sessions_device") or
+                    str(current.st_ino) != boot.get("sessions_inode")):
+                return None
+        return backing
+
     def backing_and_inner(self):
         """Resolve the backing directory and the inner (union upper) path."""
-        if read_boot_state().get("mode") == "ventoy":
+        boot = read_boot_state(BOOT_STATE_FILE)
+        if boot.get("mode") == "ventoy":
             backing = self._detect_ventoy_store()
             return backing, backing
-        backing = self.sessions_dir
+        backing = self._matching_backing(boot)
         inner = None
         if self.sessions_dir:
             # The union upper (inner ext4) is the changes mount when persistence
@@ -389,7 +400,8 @@ class PersistenceGuard:
         state["boot_level"] = boot.get("boot_level", "ok")
         state["durable"] = boot.get("durable", "0")
         if state.get("mode") == "squashfs" and state.get("session"):
-            state.update(read_squashfs_settings(self.sessions_dir, state["session"]))
+            state.update(read_squashfs_settings(
+                self._matching_backing(boot), state["session"]))
         self.ram_active = os.path.isfile(os.path.join(os.path.dirname(BOOT_STATE_FILE), 'ram-origin'))
         if self.ram_active:
             from minios_ram_store import ram_save_status

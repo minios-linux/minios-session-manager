@@ -2700,17 +2700,16 @@ class TestSquashfsSave:
         sm.custom_sessions_dir = None
         sm.BOOT_STATE_FILE = state_path
         sm.BOOT_ID_FILE = boot_id_path
-        sm.SESSION_PATHS = (temp_sessions_dir,)
         filesystem = {
             'type': 'ext4', 'is_readonly': False, 'is_posix_compatible': True,
         }
-        with patch.object(sm, '_detect_filesystem_type',
-                          return_value=(filesystem, None)):
+        with patch('minios_boot_source.boot_source_paths',
+                   return_value=(temp_sessions_dir,)), \
+             patch.object(sm, '_detect_filesystem_type',
+                           return_value=(filesystem, None)):
             assert sm._validate_squashfs_runtime('1') == (True, None)
-        filesystem['type'] = 'vfat'
-        filesystem['is_posix_compatible'] = False
-        with patch.object(sm, '_detect_filesystem_type',
-                          return_value=(filesystem, None)):
+            filesystem['type'] = 'vfat'
+            filesystem['is_posix_compatible'] = False
             valid, message = sm._validate_squashfs_runtime('1')
         assert valid is False
         assert 'cannot preserve exact capture metadata' in message

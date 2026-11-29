@@ -5,7 +5,15 @@ from unittest.mock import patch
 
 import pytest
 
+import minios_boot_source as source
 import minios_session as session
+
+
+@pytest.fixture(autouse=True)
+def legacy_boot(tmp_path, monkeypatch):
+    monkeypatch.setattr(source, 'DATA_PATH_COMMAND', str(tmp_path / 'missing-command'))
+    monkeypatch.setattr(source, 'DATA_PATH_FILE', str(tmp_path / 'missing-marker'))
+    monkeypatch.setattr(source, 'LEGACY_DATA_PATHS', (str(tmp_path),))
 
 
 def test_missing_retained_modules_checks_matching_boot_image(tmp_path):
@@ -20,8 +28,7 @@ def test_missing_retained_modules_checks_matching_boot_image(tmp_path):
         os.makedirs(os.path.join(destination, 'usr/lib/modules/test-kernel'))
         return True
 
-    with patch.object(session, 'DYNBLK_BOOT_DIRECTORIES', (str(boot),)), \
-         patch.object(session, '_unpack_dynblk_initrd', side_effect=unpack), \
+    with patch.object(session, '_unpack_dynblk_initrd', side_effect=unpack), \
          patch.object(session, '_dynblk_codecs_from_tree', side_effect=[
              ('none', 'lz4', 'zstd'), ('none', 'zstd', '842')]):
         assert session.runtime_dynblk_compression_codecs(kernel='test-kernel') == ('none', 'zstd')
@@ -29,7 +36,9 @@ def test_missing_retained_modules_checks_matching_boot_image(tmp_path):
 
 @pytest.mark.parametrize('unpack_ok', [False, True])
 def test_unreadable_or_other_kernel_initrd_never_claims_codecs(tmp_path, unpack_ok):
-    image = tmp_path / 'initrfs.img'
+    boot = tmp_path / 'boot'
+    boot.mkdir()
+    image = boot / 'initrfs.img'
     image.write_bytes(b'fixture')
 
     def unpack(path, destination):
@@ -37,15 +46,13 @@ def test_unreadable_or_other_kernel_initrd_never_claims_codecs(tmp_path, unpack_
             os.makedirs(os.path.join(destination, 'lib/modules/other-kernel'))
         return unpack_ok
 
-    with patch.object(session, 'DYNBLK_BOOT_DIRECTORIES', (str(tmp_path),)), \
-         patch.object(session, '_unpack_dynblk_initrd', side_effect=unpack), \
+    with patch.object(session, '_unpack_dynblk_initrd', side_effect=unpack), \
          patch.object(session, '_dynblk_codecs_from_tree', return_value=('none', 'lz4')):
         assert session.runtime_dynblk_compression_codecs(kernel='test-kernel') == ('none',)
 
 
-def test_missing_boot_image_does_not_use_running_modules_alone(tmp_path):
-    with patch.object(session, 'DYNBLK_BOOT_DIRECTORIES', (str(tmp_path),)), \
-         patch.object(session, '_dynblk_codecs_from_tree', return_value=('none', 'zstd')):
+def test_missing_boot_image_does_not_use_running_modules_alone():
+    with patch.object(session, '_dynblk_codecs_from_tree', return_value=('none', 'zstd')):
         assert session.runtime_dynblk_compression_codecs(kernel='test-kernel') == ('none',)
 
 

@@ -79,6 +79,12 @@ Managed VMDK sessions contain ext4, optionally inside LUKS2, on the virtual whol
 
 ## Persistence and session operations
 
+Session Manager follows the live tree selected by the initrd, including a
+custom `from=` directory. The selected tree locates the sessions directory,
+but the active boot record determines whether persistence is durable or running
+in RAM. On older systems without source information, the standard MiniOS
+locations are checked instead.
+
 SquashFS can save automatically at shutdown (enabled by default) and can also save periodically every 30, 60, 120, 240, or 480 minutes. These settings are independent, and **Save Now** is available for the running SquashFS session from the tray icon or its context menu in Session Manager. Periodic saving increases CPU usage and storage writes because the current SquashFS implementation rebuilds the snapshot; one hour or longer is recommended. The 30-minute due check uses a systemd timer on systemd systems and a SysV worker on Devuan; both call the same `minios-session autosave` backend.
 
 During the current unpack-to-RAM SquashFS mode, a newly captured and activated SquashFS snapshot can take ownership of the running session. Session Manager can then delete the old running snapshot without rebooting; other persistence modes remain protected from deletion while running.

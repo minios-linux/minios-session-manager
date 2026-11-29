@@ -11,7 +11,7 @@ def main():
     root = Path(sys.argv[1]).resolve()
     library = root / 'usr/lib/minios-session-manager'
     backend = library / 'minios_session.py'
-    for path in (backend,):
+    for path in (backend, library / 'minios_boot_source.py'):
         if not path.is_file() or path.is_symlink():
             raise RuntimeError('Missing installed backend file: {}'.format(path))
     environment = dict(os.environ)
