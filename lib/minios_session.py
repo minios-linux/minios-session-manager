@@ -2787,7 +2787,8 @@ class SessionManager:
     def _reject_json_constant(value):
         raise ValueError("invalid JSON constant: {}".format(value))
 
-    def _run_savechanges(self, output_path, work_parent, progress_callback=None, cancel_file=None):
+    def _run_savechanges(self, output_path, work_parent, progress_callback=None,
+                         cancel_file=None, *, direct_session=False):
         """Run exact capture and return its validated machine result."""
         command = self.SAVECHANGES_COMMAND
         try:
@@ -2811,6 +2812,9 @@ class SessionManager:
             'LC_ALL': 'C.UTF-8',
             'LANG': 'C.UTF-8',
         }
+        if direct_session:
+            # Keep full dpkg status and its merge baseline in persistence images.
+            environment['MINIOS_SESSION_DIRECT_OUTPUT'] = '1'
         if cancel_file is not None and os.environ.get('PKEXEC_UID', '').isdigit():
             environment['PKEXEC_UID'] = os.environ['PKEXEC_UID']
         events = []
@@ -3244,7 +3248,8 @@ class SessionManager:
                     getattr(os, 'O_NOFOLLOW', 0))
                 try:
                     new_path = os.path.join(session_path, new_name)
-                    squashfs_result = self._run_savechanges(new_path, session_path)
+                    squashfs_result = self._run_savechanges(
+                        new_path, session_path, direct_session=True)
                     self._validate_squashfs_capture(
                         directory_fd, new_name, squashfs_result)
                     self._sync_session_directory(directory_fd)

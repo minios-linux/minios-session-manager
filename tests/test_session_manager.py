@@ -2398,7 +2398,8 @@ class TestSquashfsSave:
 
     @staticmethod
     def _capture(payload=b'hsqs-new-snapshot', **overrides):
-        def run(output_path, work_parent):
+        def run(output_path, work_parent, *, direct_session):
+            assert direct_session is True
             assert os.path.dirname(output_path) == work_parent
             with open(output_path, 'wb') as output:
                 output.write(payload)
@@ -2438,9 +2439,9 @@ class TestSquashfsSave:
         sm._get_current_union_fs = lambda: 'overlayfs'
         capture = self._capture()
 
-        def locked_capture(output_path, work_parent):
+        def locked_capture(output_path, work_parent, *, direct_session):
             assert sm._lock_depth > 0
-            return capture(output_path, work_parent)
+            return capture(output_path, work_parent, direct_session=direct_session)
 
         with patch.object(sm, '_run_savechanges', side_effect=locked_capture):
             success, message = sm.create_session('squashfs')
@@ -2525,14 +2526,16 @@ class TestSquashfsSave:
         assert success is False
         assert 'interval' in message.lower()
 
-    def test_runner_uses_fixed_exact_machine_contract(self, temp_sessions_dir):
+    @pytest.mark.parametrize('direct_session', [False, True])
+    def test_runner_uses_fixed_exact_machine_contract(
+            self, temp_sessions_dir, monkeypatch, direct_session):
         sm, session_path = self._manager(temp_sessions_dir)
         command = os.path.join(temp_sessions_dir, 'savechanges')
         with open(command, 'w') as executable:
             executable.write('#!/bin/sh\n')
         os.chmod(command, 0o700)
         sm.SAVECHANGES_COMMAND = command
-        output_path = os.path.join(session_path, '.changes.sb.new-test')
+        output_path = os.path.join(session_path, '.changes.sb.new-' + 'a' * 32)
         phases = [
             {'type': 'phase', 'phase': phase}
             for phase in sm.SAVECHANGES_PHASES
@@ -2552,11 +2555,13 @@ class TestSquashfsSave:
         process = MagicMock(returncode=0)
         process.stdout = io.StringIO(stdout)
 
+        monkeypatch.setenv('MINIOS_SESSION_DIRECT_OUTPUT', '1')
         seen_phases = []
         with patch('subprocess.Popen', return_value=process) as popen:
             assert sm._run_savechanges(
                 output_path, session_path,
-                progress_callback=seen_phases.append) == result
+                progress_callback=seen_phases.append,
+                direct_session=direct_session) == result
 
         assert seen_phases == list(sm.SAVECHANGES_PHASES)
         assert popen.call_args[0][0] == [
@@ -2567,6 +2572,8 @@ class TestSquashfsSave:
         assert kwargs['start_new_session'] is True
         assert kwargs['universal_newlines'] is True
         assert 'PKEXEC_UID' not in kwargs['env']
+        assert kwargs['env'].get('MINIOS_SESSION_DIRECT_OUTPUT') == (
+            '1' if direct_session else None)
 
 
     def test_save_fails_closed_without_runtime_authority(self, temp_sessions_dir):
